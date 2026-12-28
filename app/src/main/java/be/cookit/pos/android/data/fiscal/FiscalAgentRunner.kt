@@ -299,6 +299,26 @@ class FiscalAgentRunner(
                         )
                     }
 
+                    if (responseOperation == "signCopy") {
+                        val input = JSONObject(requireNotNull(preparedSale).requestCanonicalJson)
+                            .getJSONObject("variables").getJSONObject("data")
+                        val ref = sale.optJSONObject("fdmRef")
+                        if (sale.optString("eventOperation") != "COPY" ||
+                            sale.optNullableNonBlank("digitalSignature") == null ||
+                            sale.optString("posId") != input.optString("posId") ||
+                            sale.optString("terminalId") != input.optString("terminalId") ||
+                            sale.optString("deviceId") != input.optString("deviceId") ||
+                            ref == null || ref.optString("eventLabel") != "C" ||
+                            ref.optNullableNonBlank("fdmId") == null ||
+                            ref.optNullableNonBlank("fdmDateTime") == null ||
+                            ref.optLong("eventCounter", 0L) < 1L ||
+                            ref.optLong("totalCounter", 0L) < 1L
+                        ) {
+                            // Existing integrity-failure handling places the provider outcome on manual hold.
+                            throw FiscalAgentIntegrityException("Module2 copy acknowledgement does not match the prepared COPY")
+                        }
+                    }
+
                     receiptNumber = actualTicket.toString()
 
                     /*
@@ -658,6 +678,7 @@ class FiscalAgentRunner(
                 "signPreBill",
                 "signMoneyInOut",
                 "signDrawerOpen",
+                "signCopy",
                 "signWorkIn",
                 "signWorkOut",
                 "signReportTurnoverX",

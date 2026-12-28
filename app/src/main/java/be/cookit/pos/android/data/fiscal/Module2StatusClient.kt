@@ -132,6 +132,7 @@ class Module2StatusClient(private val context: Context) {
             "signPreBill",
             "signMoneyInOut",
             "signDrawerOpen",
+            "signCopy",
             "signWorkIn",
             "signWorkOut",
             "signReportTurnoverX",

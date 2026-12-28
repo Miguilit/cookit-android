@@ -83,6 +83,7 @@ data class FiscalAgentJob(
             "signPreBill",
             "signMoneyInOut",
             "signDrawerOpen",
+            "signCopy",
             "signWorkIn",
             "signWorkOut",
             "signReportTurnoverX",
@@ -274,6 +275,26 @@ data class FiscalAgentJob(
             throw FiscalAgentIntegrityException(
                 "Prepared fiscal ticket/sequence mismatch for transaction $id"
             )
+        }
+
+        if (operation == "signCopy") {
+            val original = snapshot.optJSONObject("copy_source")
+                ?: throw FiscalAgentIntegrityException("Copy original pointer missing for transaction $id")
+            val originalKind = original.optString("original_kind")
+            val label = when (originalKind) {
+                "sale" -> "N"
+                "order" -> "P"
+                else -> throw FiscalAgentIntegrityException("Copy original kind is invalid for transaction $id")
+            }
+            if (type != "copy" || orderId != null || jobTraining
+                || original.optLong("original_transaction_id", 0L) < 1L
+                || original.optLong("original_receipt_id", 0L) < 1L
+                || data.optJSONObject("fdmRef")?.optString("eventLabel") != label
+                || data.optString("terminalId") != identity.terminalId
+                || data.optString("deviceId") != identity.deviceId
+                || metadata?.optString("copy_runtime_id") != identity.runtimeId) {
+                throw FiscalAgentIntegrityException("Copy source or requesting POS binding mismatch for transaction $id")
+            }
         }
 
         val storedVariables = storedRequest.optJSONObject("variables")
