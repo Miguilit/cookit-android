@@ -206,6 +206,7 @@ data class PosUiState(
     val module2Status: Module2StatusResult = Module2StatusResult(),
     val fdmProviderStatus: FiscalProviderStatus = FiscalProviderStatus(),
     val module2Message: String? = null,
+    val module2EvidenceMessage: String? = null,
     val fiscalAgentConfigured: Boolean = false,
     val fiscalAgentDeviceHint: String = "",
     val fiscalAgentMessage: String? = null,
@@ -881,6 +882,42 @@ class CookitPosViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
                 delay(1_000L)
+            }
+        }
+    }
+
+    fun exportModule2StatusEvidence() {
+        val state = _ui.value
+        if (!FiscalUiAccess.canReadModule2Status(
+                state.fdmSettings.isModule2, state.demoMode,
+                state.policy.canManageSettings, state.policy.canViewCashRegisterReports
+            ) || state.fdmProbeBusy) return
+        val bearer = module2CredentialStore.loadBearerToken()
+        if (bearer.isNullOrBlank()) {
+            _ui.update { it.copy(module2EvidenceMessage = "Module2: token not configured") }
+            return
+        }
+        viewModelScope.launch {
+            _ui.update { it.copy(fdmProbeBusy = true, module2EvidenceMessage = "Q100/Q110…") }
+            try {
+                val file = module2StatusClient.exportStatusEvidence(state.fdmSettings, bearer)
+                val app = getApplication<Application>()
+                val uri = FileProvider.getUriForFile(app, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                app.startActivity(Intent.createChooser(share, "Q100 / Q110").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+                _ui.update { it.copy(module2EvidenceMessage = "Q100 / Q110 ✓ — ZIP") }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                _ui.update { it.copy(module2EvidenceMessage = "Q100 / Q110 — Export failed") }
+            } finally {
+                _ui.update { it.copy(fdmProbeBusy = false) }
             }
         }
     }

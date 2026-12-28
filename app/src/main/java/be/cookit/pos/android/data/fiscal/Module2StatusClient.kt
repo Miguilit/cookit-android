@@ -317,6 +317,36 @@ class Module2StatusClient(private val context: Context) {
         }
     }
 
+    /** Qualification only: two fixed read-only requests, no mutation and no credential export. */
+    suspend fun exportStatusEvidence(
+        settings: FiscalFdmSettings,
+        bearerToken: String
+    ): java.io.File = withContext(Dispatchers.IO) {
+        require(settings.isModule2 && settings.useTls && settings.configured) { "Module2 not configured" }
+        val token = bearerToken.trim().removePrefix("Bearer ").trim()
+        require(token.isNotBlank()) { "Module2 token not configured" }
+        val endpoint = settings.endpoint ?: error("Module2 endpoint unavailable")
+        val sslContext = createModule2SslContext()
+        val captures = Module2StatusEvidenceContract.queries.map { query ->
+            val requestBody = query.body()
+            val response = postCanonical(endpoint, token, sslContext, requestBody)
+            require(!response.body.contains(token)) { "Status export blocked: credential echoed in response" }
+            Module2StatusEvidenceContract.Evidence(
+                query.caseId, requestBody, response.body, response.status,
+                response.latencyMs, System.currentTimeMillis()
+            ).also { Module2StatusEvidenceContract.validate(it) }
+        }
+        val dir = java.io.File(context.cacheDir, "fiscal-diagnostics").apply { mkdirs() }
+        val target = java.io.File(dir, "cookit-Q100-Q110-${System.currentTimeMillis()}.zip")
+        try {
+            Module2StatusEvidenceContract.writeZip(target, captures, be.cookit.pos.android.BuildConfig.VERSION_NAME)
+            target
+        } catch (error: Throwable) {
+            target.delete()
+            throw error
+        }
+    }
+
     private fun statusCandidates(): List<Module2StatusQueryCandidate> = listOf(
         // First perform official BasicSet 1.8 Q110; compatibility fallbacks below remain ordinary status only.
         Module2StatusQueryCandidate(

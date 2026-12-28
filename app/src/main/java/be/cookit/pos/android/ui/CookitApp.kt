@@ -6693,6 +6693,15 @@ private fun FiscalityScreen(
                             Text(fs.testConnection)
                         }
                     }
+                    OutlinedButton(
+                        onClick = vm::exportModule2StatusEvidence,
+                        enabled = state.module2TokenConfigured && !state.fdmProbeBusy
+                    ) {
+                        Icon(Icons.Default.Share, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Q100 / Q110 — ZIP")
+                    }
+                    state.module2EvidenceMessage?.let { Text(it, color = CookitMuted, fontSize = 11.sp) }
                     if (state.fdmProviderStatus.transportConnected) {
                         if (state.fdmProviderStatus.statusAvailable) {
                             val bufferLabel = state.fdmProviderStatus.bufferCapacityUsed?.let { value ->
