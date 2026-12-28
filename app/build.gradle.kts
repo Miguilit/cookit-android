@@ -37,8 +37,8 @@ android {
         applicationId = "be.cookit.pos.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 92
-        versionName = "0.15.0.57"
+        versionCode = 93
+        versionName = "0.15.0.58"
 
         buildConfigField(
             "String",
@@ -99,6 +99,7 @@ dependencies {
     // Customer identity: Google Code Scanner UI (QR) without direct camera permission handling.
     implementation("com.google.android.gms:play-services-base:18.11.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("com.google.zxing:core:3.5.3")
 
     // N1F: native Firebase Cloud Messaging transport.
     implementation(platform("com.google.firebase:firebase-bom:34.19.0"))

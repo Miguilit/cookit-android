@@ -127,6 +127,9 @@ data class PosUiState(
     val orderHistoryOpen: Boolean = false,
     val orderHistoryTarget: PosOrder? = null,
     val orderHistoryDetail: OrderHistoryDetail? = null,
+    val orderHistoryFiscalDocuments: FiscalHistoryDocuments? = null,
+    val orderHistoryFiscalError: String? = null,
+    val orderHistoryFiscalPreview: FiscalPrintPayload? = null,
     val orderHistoryBusy: Boolean = false,
     val orderHistoryError: String? = null,
     val orderHistoryPrintBusy: Boolean = false,
@@ -2512,6 +2515,9 @@ class CookitPosViewModel(application: Application) : AndroidViewModel(applicatio
                 orderHistoryOpen = true,
                 orderHistoryTarget = order,
                 orderHistoryDetail = null,
+                orderHistoryFiscalDocuments = null,
+                orderHistoryFiscalError = null,
+                orderHistoryFiscalPreview = null,
                 orderHistoryBusy = true,
                 orderHistoryError = null,
                 orderHistoryPrintMessage = null
@@ -2521,6 +2527,7 @@ class CookitPosViewModel(application: Application) : AndroidViewModel(applicatio
             runCatching { api.orderHistoryDetail(currentToken, order.id) }
                 .onSuccess { detail ->
                     _ui.update { it.copy(orderHistoryDetail = detail, orderHistoryBusy = false, orderHistoryError = null) }
+                    refreshFiscalHistory(currentToken, order.id)
                 }
                 .onFailure { error ->
                     _ui.update { it.copy(orderHistoryBusy = false, orderHistoryError = readableError(error)) }
@@ -2535,6 +2542,9 @@ class CookitPosViewModel(application: Application) : AndroidViewModel(applicatio
                 orderHistoryOpen = false,
                 orderHistoryTarget = null,
                 orderHistoryDetail = null,
+                orderHistoryFiscalDocuments = null,
+                orderHistoryFiscalError = null,
+                orderHistoryFiscalPreview = null,
                 orderHistoryBusy = false,
                 orderHistoryError = null,
                 orderHistoryPrintMessage = null,
@@ -2546,10 +2556,94 @@ class CookitPosViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private suspend fun refreshFiscalHistory(currentToken: String, orderId: Long) {
+        runCatchingPreservingCancellation { api.fiscalHistoryDocuments(currentToken,orderId) }
+            .onSuccess { result ->
+                if (_ui.value.orderHistoryDetail?.id == orderId) {
+                    _ui.update { it.copy(orderHistoryFiscalDocuments=result,orderHistoryFiscalError=null) }
+                }
+            }.onFailure { error ->
+                if (_ui.value.orderHistoryDetail?.id == orderId) {
+                    _ui.update { it.copy(orderHistoryFiscalDocuments=null,orderHistoryFiscalError=readableError(error)) }
+                }
+            }
+    }
+
+    fun printFiscalHistoryDocument(originalId: Long, copy: Boolean) {
+        val state = _ui.value
+        val orderId = state.orderHistoryDetail?.id ?: return
+        val currentToken = token ?: return
+        val identity = state.fiscalIdentity ?: return
+        val machineId = state.posMachineId ?: return
+        val docs = state.orderHistoryFiscalDocuments ?: return
+        if (state.orderHistoryPrintBusy || !docs.fiscalRequired) return
+        val selected = docs.documents.firstOrNull { it.id==originalId } ?: return
+        if ((copy && !selected.copyReady) || (!copy && !selected.originalPrintAvailable)) return
+        val intentKey = listOf(state.user.restaurantId,state.user.branchId,machineId,state.user.id,identity.deviceId,originalId).joinToString(":")
+        _ui.update { it.copy(orderHistoryPrintBusy=true,orderHistoryPrintMessage=null,orderHistoryFiscalPreview=null) }
+        viewModelScope.launch {
+            var actionId: String?=null
+            try {
+                api.bindNativeDeviceId(identity.deviceId)
+                val payload = if (copy) {
+                    val requestId=nativeMutationOperationStore.resolve("fiscal_copy",orderId,intentKey)
+                    actionId=requestId
+                    var fiscal=api.queueFiscalCopy(currentToken,orderId,originalId,requestId)
+                    var checks=0
+                    while (fiscal.status!="fiscalized" && checks<45) {
+                        if (fiscal.manualHold || fiscal.status in setOf("failed","cancelled","rejected")) {
+                            error("Fiscal copy needs review. No automatic reissue.")
+                        }
+                        delay(2_000)
+                        fiscal=api.fiscalCopyStatus(currentToken,fiscal.publicId)
+                        checks++
+                    }
+                    if (fiscal.status!="fiscalized") error("FDM confirmation pending. Copy request saved for safe resume.")
+                    if (fiscal.printClaimed) error("This copy print was already claimed. Check printer; no automatic retry.")
+                    if (_ui.value.user.id!=state.user.id || _ui.value.posMachineId!=machineId) {
+                        error("POS operator or device changed before print.")
+                    }
+                    // One-use claim is never blindly retried, even if response arrives late.
+                    api.claimFiscalCopy(currentToken,fiscal.publicId)
+                } else {
+                    api.printFiscalOriginal(currentToken,orderId,originalId)
+                }
+                _ui.update { it.copy(orderHistoryFiscalPreview=payload) }
+                val printed = withContext(NonCancellable) {
+                    if (state.hardwareMode == HardwareMode.SIMULATED) {
+                        recordHardwareSimulationEvent(
+                            action=if(copy) "fiscal_copy" else "fiscal_original",
+                            detail="Original TX "+originalId+" • SHA256 "+payload.sha256,
+                            previewText=payload.simulationPreview()
+                        )
+                        true
+                    } else when(state.printerProvider) {
+                        PrinterProviderType.ESC_POS -> printerService.printFiscalBlocks(state.printerHost,state.printerPort,payload.blocks)
+                        PrinterProviderType.STAR -> starPrinterService.printFiscalBlocks(state.starIdentifier,state.starInterface,payload.blocks)
+                    }
+                }
+                if (!printed) error("Print outcome uncertain. No automatic second fiscal copy or print.")
+                actionId?.let { nativeMutationOperationStore.complete("fiscal_copy",orderId,intentKey,it) }
+                _ui.update { it.copy(orderHistoryPrintMessage="receipt_printed") }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                _ui.update { it.copy(orderHistoryPrintMessage=readableError(error)) }
+            } finally {
+                _ui.update { it.copy(orderHistoryPrintBusy=false) }
+            }
+            refreshFiscalHistory(currentToken,orderId)
+        }
+    }
+
     fun reprintOrderHistory(mode: String = "summary", splitId: Long? = null) {
         val currentToken = token ?: return
         val detail = _ui.value.orderHistoryDetail ?: return
         if (_ui.value.orderHistoryPrintBusy) return
+        if (_ui.value.orderHistoryFiscalDocuments?.fiscalRequired != false) {
+            _ui.update { it.copy(orderHistoryPrintMessage="Fiscal document status unavailable or fiscal print required.") }
+            return
+        }
         viewModelScope.launch {
             _ui.update { it.copy(orderHistoryPrintBusy = true, orderHistoryPrintMessage = null) }
             val rendered = runCatching { api.renderOrderReceipt(currentToken, detail.id, mode, splitId) }

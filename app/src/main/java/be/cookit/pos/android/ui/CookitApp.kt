@@ -370,6 +370,7 @@ fun CookitApp(
         OrderHistoryDialog(
             state = state,
             onReprint = vm::reprintOrderHistory,
+            onFiscalPrint = vm::printFiscalHistoryDocument,
             onRefund = vm::openOrderRefund,
             onDismiss = vm::closeOrderHistory
         )
@@ -4323,6 +4324,7 @@ private fun OrdersScreen(
 private fun OrderHistoryDialog(
     state: PosUiState,
     onReprint: (String, Long?) -> Unit,
+    onFiscalPrint: (Long, Boolean) -> Unit,
     onRefund: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -4450,6 +4452,36 @@ private fun OrderHistoryDialog(
                         }
                         item {
                             Text(hs.reprint, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                            val fiscalWords = when(state.language) {
+                                AppLanguage.FR -> listOf("Vente","Commande","Imprimer original","COPIE fiscale","Documents fiscaux indisponibles","Original fiscal non disponible")
+                                AppLanguage.NL -> listOf("Verkoop","Bestelling","Origineel afdrukken","Fiscale KOPIE","Fiscale documenten niet beschikbaar","Fiscaal origineel niet beschikbaar")
+                                AppLanguage.DE -> listOf("Verkauf","Bestellung","Original drucken","Fiskalische KOPIE","Fiskaldokumente nicht verfügbar","Fiskalisches Original nicht verfügbar")
+                                AppLanguage.EN -> listOf("Sale","Order","Print original","Fiscal COPY","Fiscal documents unavailable","Fiscal original unavailable")
+                            }
+                            val fiscalDocuments=state.orderHistoryFiscalDocuments
+                            if (fiscalDocuments == null) {
+                                Text(state.orderHistoryFiscalError ?: fiscalWords[4],color=CookitMuted,fontSize=12.sp)
+                            } else if (fiscalDocuments.fiscalRequired) {
+                                if (fiscalDocuments.documents.isEmpty()) Text(fiscalWords[5],color=CookitMuted)
+                                for (document in fiscalDocuments.documents) {
+                                    val kind=if(document.kind=="sale") fiscalWords[0] else fiscalWords[1]
+                                    if (document.originalPrintAvailable) {
+                                        Button(onClick={onFiscalPrint(document.id,false)},enabled=!state.orderHistoryPrintBusy,modifier=Modifier.fillMaxWidth()) {
+                                            Icon(Icons.Default.Print,null); Spacer(Modifier.width(8.dp))
+                                            Text(fiscalWords[2]+" • "+kind+" #"+(document.ticketNumber ?: document.id))
+                                        }
+                                    }
+                                    if (document.copyReady) {
+                                        OutlinedButton(onClick={onFiscalPrint(document.id,true)},enabled=!state.orderHistoryPrintBusy,modifier=Modifier.fillMaxWidth()) {
+                                            Icon(Icons.Default.Print,null); Spacer(Modifier.width(8.dp))
+                                            Text(fiscalWords[3]+" • "+kind+" #"+(document.ticketNumber ?: document.id))
+                                        }
+                                    }
+                                    if (!document.originalPrintAvailable && !document.copyReady) {
+                                        Text(fiscalWords[5]+" • "+kind,color=CookitMuted)
+                                    }
+                                }
+                            } else {
                             Button(
                                 onClick = { onReprint("summary", null) },
                                 enabled = !state.orderHistoryPrintBusy,
@@ -4470,6 +4502,24 @@ private fun OrderHistoryDialog(
                                         enabled = !state.orderHistoryPrintBusy,
                                         modifier = Modifier.fillMaxWidth()
                                     ) { Text("${hs.reprintSplit} • ${split.label} • ${String.format(Locale.FRANCE, "%.2f €", split.amount)}") }
+                                }
+                            }
+                            }
+                            state.orderHistoryFiscalPreview?.let { payload ->
+                                Card(colors=CardDefaults.cardColors(containerColor=Color.White),modifier=Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(12.dp)) {
+                                        for (block in payload.blocks) {
+                                            if (block.type=="text") Text(block.value,color=Color.Black,fontSize=12.sp,fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace)
+                                            if (block.type=="qr") {
+                                                val bitmap=remember(block.value) {
+                                                    val matrix=com.google.zxing.qrcode.QRCodeWriter().encode(block.value,com.google.zxing.BarcodeFormat.QR_CODE,280,280)
+                                                    val pixels=IntArray(matrix.width*matrix.height) { k -> if(matrix[k%matrix.width,k/matrix.width]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
+                                                    android.graphics.Bitmap.createBitmap(pixels,matrix.width,matrix.height,android.graphics.Bitmap.Config.ARGB_8888)
+                                                }
+                                                Image(bitmap.asImageBitmap(),contentDescription="FDM QR",modifier=Modifier.size(140.dp).align(Alignment.CenterHorizontally))
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             state.orderHistoryPrintMessage?.let { msg ->

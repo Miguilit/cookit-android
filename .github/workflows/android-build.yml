@@ -68,6 +68,9 @@ jobs:
       - name: Build persistently signed debug APK
         run: gradle :app:assembleDebug --stacktrace
 
+      - name: Q110 and fiscal Android tests
+        run: gradle :app:testDebugUnitTest --stacktrace
+
       - name: Verify APK signing certificate
         run: |
           set -euo pipefail

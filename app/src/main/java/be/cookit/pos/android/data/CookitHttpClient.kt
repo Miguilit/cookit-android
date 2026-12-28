@@ -1165,6 +1165,44 @@ class CookitHttpClient {
         )
     }
 
+    suspend fun fiscalHistoryDocuments(token: String, orderId: Long): FiscalHistoryDocuments = withContext(Dispatchers.IO) {
+        val response=request("pos/orders/$orderId/fiscal-documents",token=token)
+        require(response.optBoolean("success",false) && response.has("fiscal_required")) { "Fiscal document scope unavailable" }
+        val rows=response.optJSONArray("documents") ?: error("Fiscal document list unavailable")
+        FiscalHistoryDocuments(response.getBoolean("fiscal_required"),(0 until rows.length()).map { index ->
+            val row=rows.getJSONObject(index)
+            FiscalHistoryDocument(row.getLong("id"),row.getString("kind"),row.optText("ticket_number"),
+                row.optBoolean("original_print_available",false),row.optBoolean("copy_ready",false))
+        })
+    }
+
+    suspend fun printFiscalOriginal(token: String, orderId: Long, originalId: Long): FiscalPrintPayload = withContext(Dispatchers.IO) {
+        val response=request("pos/orders/$orderId/fiscal-originals/$originalId/print",method="POST",token=token,body=JSONObject())
+        FiscalPrintPayload.parse(response.getJSONObject("data"),"cookit.fiscal.original-print.v1")
+    }
+
+    suspend fun queueFiscalCopy(token: String, orderId: Long, originalId: Long, requestId: String): FiscalCopyState = withContext(Dispatchers.IO) {
+        val response=request("pos/orders/$orderId/fiscal-copies",method="POST",token=token,
+            body=JSONObject().put("original_transaction_id",originalId).put("client_request_id",requestId))
+        parseFiscalCopy(response)
+    }
+
+    suspend fun fiscalCopyStatus(token: String, publicId: String): FiscalCopyState = withContext(Dispatchers.IO) {
+        parseFiscalCopy(request("pos/fiscal-copies/$publicId",token=token))
+    }
+
+    suspend fun claimFiscalCopy(token: String, publicId: String): FiscalPrintPayload = withContext(Dispatchers.IO) {
+        val response=request("pos/fiscal-copies/$publicId/claim",method="POST",token=token,body=JSONObject())
+        FiscalPrintPayload.parse(response.getJSONObject("data"),"cookit.fiscal.copy-print.v1")
+    }
+
+    private fun parseFiscalCopy(response: JSONObject): FiscalCopyState {
+        val data=response.getJSONObject("data")
+        val id=data.getString("public_id")
+        java.util.UUID.fromString(id)
+        return FiscalCopyState(id,data.getString("status"),data.optBoolean("print_claimed",false),data.optBoolean("manual_hold",false))
+    }
+
     suspend fun renderOrderReceipt(
         token: String,
         orderId: Long,

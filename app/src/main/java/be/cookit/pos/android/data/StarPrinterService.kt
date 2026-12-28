@@ -11,6 +11,7 @@ import com.starmicronics.stario10.starxpandcommand.PrinterBuilder
 import com.starmicronics.stario10.starxpandcommand.StarXpandCommandBuilder
 import com.starmicronics.stario10.starxpandcommand.drawer.OpenParameter
 import com.starmicronics.stario10.starxpandcommand.printer.CutType
+import com.starmicronics.stario10.starxpandcommand.printer.QRCodeParameter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withContext
@@ -84,6 +85,25 @@ class StarPrinterService(
                     )
                     .await()
 
+                true
+            }
+        }
+
+    suspend fun printFiscalBlocks(identifier: String, interfaceType: StarInterfaceType, blocks: List<FiscalPrintBlock>): Boolean =
+        withContext(Dispatchers.IO) {
+            if (identifier.isBlank() || blocks.isEmpty()) return@withContext false
+            val builder=PrinterBuilder()
+            for (block in blocks) {
+                when(block.type) {
+                    "text" -> builder.actionPrintText(block.value)
+                    "qr" -> builder.actionPrintQRCode(QRCodeParameter(block.value).setCellSize(4))
+                    else -> error("Unsupported fiscal print block")
+                }
+            }
+            builder.actionFeedLine(2).actionCut(CutType.Partial)
+            val commands=StarXpandCommandBuilder().addDocument(DocumentBuilder().addPrinter(builder)).getCommands()
+            withPrinter(identifier,interfaceType) { printer ->
+                printer.printAsync(commands).await()
                 true
             }
         }
