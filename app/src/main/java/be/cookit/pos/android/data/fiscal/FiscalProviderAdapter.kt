@@ -29,7 +29,8 @@ data class FiscalProviderStatus(
     val httpStatus: Int? = null,
     val latencyMs: Long? = null,
     val schemaVariant: String? = null,
-    val message: String? = null
+    val message: String? = null,
+    val q110Messages: Map<String, Q110MessageGroup> = emptyMap()
 ) {
     val healthy: Boolean get() = transportConnected && statusAvailable && initialized != false && errors.isEmpty()
 }

@@ -1,8 +1,9 @@
-name: SCE2 G2-A Android compilation
+name: SCE2 Android qualification
 on:
   push:
     branches:
       - cert/m160-m161-g2a
+      - cert/sce2-q110
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,3 +24,5 @@ jobs:
           gradle-version: '9.6.0'
       - name: Compile native Android sources
         run: gradle :app:compileDebugKotlin --stacktrace
+      - name: Q110 tests
+        run: gradle :app:testDebugUnitTest --tests 'be.cookit.pos.android.data.fiscal.Module2Q110ContractTest' --stacktrace

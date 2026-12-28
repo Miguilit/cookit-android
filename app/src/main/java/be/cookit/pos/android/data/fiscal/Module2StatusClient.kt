@@ -37,7 +37,8 @@ data class Module2StatusResult(
     val errors: List<String> = emptyList(),
     val latencyMs: Long? = null,
     val schemaVariant: String? = null,
-    val message: String? = null
+    val message: String? = null,
+    val q110Messages: Map<String, Q110MessageGroup> = emptyMap()
 ) {
     fun normalized(): FiscalProviderStatus = FiscalProviderStatus(
         provider = FiscalFdmSettings.PROVIDER_MODULE2,
@@ -54,7 +55,8 @@ data class Module2StatusResult(
         httpStatus = httpStatus,
         latencyMs = latencyMs,
         schemaVariant = schemaVariant,
-        message = message
+        message = message,
+        q110Messages = q110Messages
     )
 }
 
@@ -226,7 +228,7 @@ class Module2StatusClient(private val context: Context) {
                     endpoint = endpoint,
                     bearerToken = token,
                     sslContext = sslContext,
-                    operationName = "CookitModule2Status",
+                    operationName = if (candidate.variant == "Q110_MULTI_LANGUAGE") Module2Q110Contract.operationName else "CookitModule2Status",
                     query = candidate.query
                 )
                 totalLatency += response.latencyMs
@@ -245,6 +247,14 @@ class Module2StatusClient(private val context: Context) {
                 val envelope = runCatching { JSONObject(response.body) }.getOrNull()
                 val payload = envelope?.optJSONObject("data")?.optJSONObject("status")
                 if (payload != null) {
+                    val multilingual = if (candidate.variant == "Q110_MULTI_LANGUAGE") {
+                        val messages = envelope?.let(Module2Q110Contract::parse)
+                        if (messages == null) {
+                            failures += "Q110_MULTI_LANGUAGE: incomplete multilingual response"
+                            continue
+                        }
+                        messages
+                    } else emptyMap()
                     val device = payload.optJSONObject("device")
                     return@withContext Module2StatusResult(
                         endpoint = endpoint,
@@ -261,7 +271,8 @@ class Module2StatusClient(private val context: Context) {
                         errors = payload.messageList("errors"),
                         latencyMs = totalLatency,
                         schemaVariant = candidate.variant,
-                        message = "Module2 status OK (${candidate.variant})"
+                        message = "Module2 status OK (${candidate.variant})",
+                        q110Messages = multilingual
                     )
                 }
 
@@ -307,7 +318,12 @@ class Module2StatusClient(private val context: Context) {
     }
 
     private fun statusCandidates(): List<Module2StatusQueryCandidate> = listOf(
-        // First mirror the Module2 developer manual exactly: status without arguments.
+        // First perform official BasicSet 1.8 Q110; compatibility fallbacks below remain ordinary status only.
+        Module2StatusQueryCandidate(
+            variant = "Q110_MULTI_LANGUAGE",
+            query = Module2Q110Contract.query
+        ),
+        // Older Module2 firmware: status without arguments.
         Module2StatusQueryCandidate(
             variant = "MODULE2_MANUAL",
             query = """

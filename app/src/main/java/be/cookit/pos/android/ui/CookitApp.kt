@@ -6659,6 +6659,19 @@ private fun FiscalityScreen(
                         if (state.fdmProviderStatus.errors.isNotEmpty()) {
                             Text("Errors: ${state.fdmProviderStatus.errors.joinToString(" | ")}", color = MaterialTheme.colorScheme.error, fontSize = 10.sp)
                         }
+                        val q110Messages = state.fdmProviderStatus.q110Messages
+                        if (q110Messages.keys.containsAll(listOf("EN","FR","NL","DE"))) {
+                            Text("Q110 • EN / FR / NL / DE ✓", color = CookitGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            for (language in listOf("EN","FR","NL","DE")) {
+                                val group = q110Messages.getValue(language)
+                                Text("$language • E ${group.errors.size} / W ${group.warnings.size} / I ${group.informations.size}", color = CookitMuted, fontSize = 10.sp)
+                                for (warning in group.warnings) Text(warning.message, color = CookitOrange, fontSize = 10.sp)
+                                for (error in group.errors) Text(error.message, color = MaterialTheme.colorScheme.error, fontSize = 10.sp)
+                                for (info in group.informations) Text(info.message, color = CookitMuted, fontSize = 10.sp)
+                            }
+                        } else if (state.fdmSettings.isModule2 && state.fdmProviderStatus.statusAvailable) {
+                            Text("Q110 • EN / FR / NL / DE —", color = CookitOrange, fontSize = 10.sp)
+                        }
                     } else if (!state.module2Message.isNullOrBlank()) {
                         Text(state.module2Message, color = CookitMuted, fontSize = 11.sp)
                     }
