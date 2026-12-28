@@ -37,8 +37,8 @@ android {
         applicationId = "be.cookit.pos.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 93
-        versionName = "0.15.0.58"
+        versionCode = 94
+        versionName = "0.15.0.59"
 
         buildConfigField(
             "String",

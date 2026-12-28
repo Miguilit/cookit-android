@@ -4246,7 +4246,7 @@ private fun OrdersScreen(
                                 color = CookitMuted,
                                 fontSize = 12.sp
                             )
-                            if (paid || cancelled) {
+                            if (FiscalUiAccess.canOpenOrderDetails(paid, cancelled, state.policy.canViewCashRegisterReports)) {
                                 Spacer(Modifier.height(8.dp))
                                 OutlinedButton(
                                     onClick = { onHistory(order) },
@@ -4415,7 +4415,7 @@ private fun OrderHistoryDialog(
                                     }
                                 }
                             }
-                            if (state.policy.canRefundPayments && detail.payments.isNotEmpty()) {
+                            if (FiscalUiAccess.isTerminalOrder(detail.settlementStatus, detail.operationalStatus) && state.policy.canRefundPayments && detail.payments.isNotEmpty()) {
                                 Spacer(Modifier.height(8.dp))
                                 OutlinedButton(
                                     onClick = onRefund,
@@ -4481,7 +4481,7 @@ private fun OrderHistoryDialog(
                                         Text(fiscalWords[5]+" • "+kind,color=CookitMuted)
                                     }
                                 }
-                            } else {
+                            } else if (FiscalUiAccess.isTerminalOrder(detail.settlementStatus, detail.operationalStatus)) {
                             Button(
                                 onClick = { onReprint("summary", null) },
                                 enabled = !state.orderHistoryPrintBusy,
@@ -6672,6 +6672,26 @@ private fun FiscalityScreen(
                             color = if (state.module2TokenConfigured) CookitGreen else CookitMuted,
                             fontSize = 11.sp
                         )
+                    }
+                }
+
+                // Read-only Module2 status for authorized fiscal operators; credential fields
+                // and all settings/agent control operations remain administrator-only.
+                if (FiscalUiAccess.canReadModule2Status(
+                        state.fdmSettings.isModule2, state.demoMode,
+                        state.policy.canManageSettings, state.policy.canViewCashRegisterReports
+                    )) {
+                    if (!state.policy.canManageSettings) {
+                        OutlinedButton(
+                            onClick = vm::testModule2Status,
+                            enabled = state.module2TokenConfigured && !state.fdmProbeBusy
+                        ) {
+                            if (state.fdmProbeBusy) {
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(fs.testConnection)
+                        }
                     }
                     if (state.fdmProviderStatus.transportConnected) {
                         if (state.fdmProviderStatus.statusAvailable) {

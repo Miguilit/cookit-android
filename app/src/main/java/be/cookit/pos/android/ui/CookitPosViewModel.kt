@@ -560,7 +560,12 @@ class CookitPosViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun testModule2Status() {
-        val settings = _ui.value.fdmSettings
+        val state = _ui.value
+        if (!FiscalUiAccess.canReadModule2Status(
+                state.fdmSettings.isModule2, state.demoMode,
+                state.policy.canManageSettings, state.policy.canViewCashRegisterReports
+            )) return
+        val settings = state.fdmSettings
         if (!settings.isModule2 || !settings.configured) {
             _ui.update { it.copy(module2Message = "module2_not_configured") }
             return
